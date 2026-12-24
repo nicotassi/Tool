@@ -27,6 +27,7 @@
         <button id="slower" aria-label="Más lento">−</button>
         <output id="bpmOut">100</output>
         <button id="faster" aria-label="Más rápido">+</button>
+        <button id="tap" aria-label="Marcar velocidad tocando">Tap</button>
       </div>
       <input id="bpm" type="range" min="40" max="220" step="1" aria-label="Velocidad">
     </section>
@@ -58,7 +59,14 @@
 
     <section>
       <h2>Batería</h2>
+      <button id="redrum" class="wide">Otra batería, mismos bloques</button>
+      <h3>Sonido que lleva el pulso</h3>
+      <div id="style" class="chips"></div>
+      <h3>Carga</h3>
       <div id="density" class="chips"></div>
+      <h3>Relleno (cada cuántas vueltas)</h3>
+      <div id="fill" class="chips"></div>
+      <h3>Qué suena</h3>
       <div id="parts" class="chips"></div>
     </section>
 
@@ -78,6 +86,7 @@
         <input id="delay" type="range" min="0" max="500" step="10" aria-label="Atraso de pantalla">
         <output id="delayOut"></output>
       </details>
+      <p class="hint">Con un pedal Bluetooth o teclado: espacio toca o para, flecha derecha da otro ritmo, flecha izquierda vuelve al anterior.</p>
       <p id="status" class="hint"></p>
     </section>
   </main>

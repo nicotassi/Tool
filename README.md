@@ -6,6 +6,7 @@ arman con bloques de 2 y 3 corcheas.
 Es una app web instalable que funciona sin internet, sin dependencias.
 
 - `js/rhythm.js`: genera los ritmos (reglas musicales)
+- `js/arrange.js`: estilos y rellenos
 - `js/sound.js`: sonidos y armado del loop
 - `js/transport.js`: reproducción con el reloj de audio
 - `js/app.js`: pantalla y botones

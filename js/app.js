@@ -14,6 +14,8 @@ function write(key, value) {
 }
 
 const state = {
+  style: 'clasico',
+  fill: 0,
   bpm: 100,
   density: 1,
   length: 'random', // 'random' | número | 'changing' | 'manual'
@@ -38,8 +40,18 @@ function phrasesFor(length) {
   return [randomBlocks(n)];
 }
 
-const render = (pattern) =>
-  renderLoop(pattern, state, transport.kit, transport.ctx.sampleRate);
+const render = (pattern, settings = state) =>
+  renderLoop(pattern, settings, transport.kit, transport.ctx.sampleRate);
+
+// Misma batería que estaba sonando, a la velocidad nueva.
+const atNewSpeed = (r) => render(r.pattern, { ...r, bpm: state.bpm });
+
+function changeSetting(key, value) {
+  state[key] = value;
+  if (transport?.playing) transport.queue(render(state.pattern));
+  persist();
+  refresh();
+}
 
 function setPattern(pattern, { remember = true } = {}) {
   if (remember && state.pattern) {
@@ -84,7 +96,7 @@ function setBpm(value) {
   persist();
   clearTimeout(setBpm.timer);
   // Espero un instante para no rearmar el loop en cada pixel del deslizador.
-  setBpm.timer = setTimeout(() => transport?.retime((r) => render(r.pattern)), 90);
+  setBpm.timer = setTimeout(() => transport?.retime(atNewSpeed), 90);
 }
 
 // ---------- Pantalla que no se apaga ----------
@@ -156,26 +168,34 @@ function light(cell, dot) {
 
 function frame() {
   let shown = state.pattern;
-  let cell = null, dot = 0, count = 0;
+  let cell = null, dot = 0, count = 0, turn = '', outdated = false;
   if (transport?.playing) {
     const ctx = transport.ctx;
     const latency = ctx.outputLatency || ctx.baseLatency || 0;
     const pos = transport.position(ctx.currentTime - latency - state.delay / 1000);
-    shown = pos.render.pattern;
+    const r = pos.render;
+    shown = r.pattern;
+    outdated = r.density !== state.density || r.style !== state.style || r.fill !== state.fill;
     if (shown !== drawn) drawBlocks(shown);
     if (pos.count) count = pos.count;
     else {
       const t = pos.eighth % cells[cells.length - 1].end;
       cell = cells.find((c) => t >= c.start && t < c.end);
       dot = cell ? Math.floor(t - cell.start) : 0;
+      if (r.fill && r.period > 1) {
+        const n = (Math.floor(pos.eighth / r.cycle) % r.period) + 1;
+        turn = n === r.period ? `Vuelta ${n} de ${r.period} · ¡relleno!` : `Vuelta ${n} de ${r.period}`;
+      }
     }
   } else if (shown !== drawn) drawBlocks(shown);
   light(cell, dot);
   $('count').hidden = !count;
   if (count) $('count').textContent = count;
-  const waiting = shown !== state.pattern;
-  $('next').hidden = !waiting;
-  if (waiting) $('next').textContent = `Sigue: ${describe(state.pattern)} (entra al terminar)`;
+  let message = turn;
+  if (shown !== state.pattern) message = `Sigue: ${describe(state.pattern)} (entra al terminar)`;
+  else if (outdated) message = 'El cambio entra al terminar la frase';
+  $('next').hidden = !message;
+  if ($('next').textContent !== message) $('next').textContent = message;
   requestAnimationFrame(frame);
 }
 
@@ -212,13 +232,12 @@ function refresh() {
   $('useDraft').disabled = !state.draft.some((p) => p.length);
 
   $('density').replaceChildren(...['Simple', 'Media', 'Cargada'].map((label, level) =>
-    chip(label, state.density === level, () => {
-      state.density = level;
-      if (transport?.playing) transport.queue(render(state.pattern));
-      persist();
-      refresh();
-    })));
-  const parts = [['Bombo', 'kick'], ['Redoblante', 'snare'], ['Hi-hat', 'hat'], ['Negras encima', 'quarters']];
+    chip(label, state.density === level, () => changeSetting('density', level))));
+  $('style').replaceChildren(...[['Hi-hat', 'clasico'], ['Ride', 'ride'], ['Toms (tribal)', 'tribal']]
+    .map(([label, value]) => chip(label, state.style === value, () => changeSetting('style', value))));
+  $('fill').replaceChildren(...[['Sin relleno', 0], ['Cada 4', 4], ['Cada 8', 8]]
+    .map(([label, value]) => chip(label, state.fill === value, () => changeSetting('fill', value))));
+  const parts = [['Bombo', 'kick'], ['Redoblante', 'snare'], ['Platos / toms', 'hat'], ['Negras encima', 'quarters']];
   $('parts').replaceChildren(...parts.map(([label, part]) =>
     chip(label, !state.mutes[part], () => {
       state.mutes[part] = !state.mutes[part];
@@ -253,6 +272,8 @@ function drawSaved() {
     load.append(detail);
     load.addEventListener('click', () => {
       state.density = item.density;
+      state.style = item.style ?? 'clasico';
+      state.fill = item.fill ?? 0;
       setBpmQuiet(item.bpm);
       setPattern(item.pattern); // entra, con su velocidad, al terminar la frase
       $('name').value = item.name;
@@ -282,7 +303,8 @@ function setBpmQuiet(bpm) {
 function save() {
   const list = read(SAVED, []);
   const name = $('name').value.trim() || `Ritmo ${list.length + 1}`;
-  const entry = { name, pattern: state.pattern, bpm: state.bpm, density: state.density };
+  const { pattern, bpm, density, style, fill } = state;
+  const entry = { name, pattern, bpm, density, style, fill };
   const i = list.findIndex((x) => x.name === name);
   if (i >= 0 && !confirm(`Ya hay un "${name}". ¿Lo reemplazo?`)) return;
   if (i >= 0) list[i] = entry; else list.unshift(entry);
@@ -296,6 +318,28 @@ function save() {
 // ---------- Arranque ----------
 
 $('play').addEventListener('click', togglePlay);
+$('redrum').addEventListener('click', () => setPattern(generatePattern(state.pattern.phrases)));
+
+// Marcar la velocidad tocando al pulso.
+let taps = [];
+$('tap').addEventListener('pointerdown', (e) => {
+  if (taps.length && e.timeStamp - taps[taps.length - 1] > 2000) taps = [];
+  taps = [...taps, e.timeStamp].slice(-5);
+  if (taps.length > 1) setBpm((60000 * (taps.length - 1)) / (taps[taps.length - 1] - taps[0]));
+});
+
+// Pedal Bluetooth o teclado.
+const KEYS = {
+  ' ': 'play', Enter: 'play',
+  ArrowRight: 'another', PageDown: 'another',
+  ArrowLeft: 'back', PageUp: 'back',
+};
+document.addEventListener('keydown', (e) => {
+  const id = KEYS[e.key];
+  if (!id || e.repeat || e.target.matches('input, summary')) return;
+  e.preventDefault();
+  $(id).click();
+});
 $('another').addEventListener('click', another);
 $('back').addEventListener('click', () => {
   if (history.length) setPattern(history.pop(), { remember: false });
@@ -336,6 +380,11 @@ drawSaved();
 requestAnimationFrame(frame);
 
 if ('serviceWorker' in navigator) {
+  // Cuando llega una versión nueva, recargo si no está sonando.
+  const updating = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (updating && !transport?.playing) location.reload();
+  });
   navigator.serviceWorker.register('sw.js').catch(() => {
     $('status').textContent = 'No se pudo preparar el modo sin internet.';
   });

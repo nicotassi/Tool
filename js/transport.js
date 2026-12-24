@@ -3,13 +3,23 @@ import { PARTS, renderCountIn } from './sound.js';
 
 const MARGIN = 0.06; // segundos de anticipación para programar un cambio
 
+// Deja igual todo lo que está por debajo de 0.7 y aplasta lo que pasa.
+export const soften = (x) => {
+  const a = Math.abs(x);
+  return a <= 0.7 ? x : Math.sign(x) * (0.7 + 0.28 * Math.tanh((a - 0.7) / 0.28));
+};
+
 export class Transport {
   constructor(ctx, kit) {
     this.ctx = ctx;
     this.kit = kit;
     this.master = ctx.createGain();
-    this.master.gain.value = 0.7; // margen para que no sature
-    this.master.connect(ctx.destination);
+    this.master.gain.value = 0.55; // margen para que no sature
+    // Limitador suave: redondea los picos para que no sature.
+    const limiter = ctx.createWaveShaper();
+    limiter.curve = Float32Array.from({ length: 2049 }, (_, i) => soften(i / 1024 - 1));
+    this.master.connect(limiter);
+    limiter.connect(ctx.destination);
     this.gains = {};
     for (const p of PARTS) {
       this.gains[p] = ctx.createGain();
@@ -98,24 +108,18 @@ export class Transport {
       this.end(last, 0);
       this.segments.pop();
     } else {
-      const d = last.render.duration;
-      // Fin de la primera vuelta del CICLO que quede por delante.
+      const { duration, eighths, cycle } = last.render;
       // Con las negras sonando espero a que vuelvan a caer en el 1,
       // así su pulso no pega un salto.
       const quartersOn = this.gains.quarters.gain.value > 0;
-      const step = d / (quartersOn ? 1 : this.cyclesIn(last.render));
+      const period = quartersOn && cycle % 2 ? cycle * 2 : cycle;
+      const step = (duration * period) / eighths;
       const done = last.offset + (limit - last.start);
       when = last.start + Math.ceil(done / step) * step - last.offset;
     }
     const prev = this.segments[this.segments.length - 1];
     if (prev) this.end(prev, when);
     this.segments.push(this.start(render, when, 0));
-  }
-
-  // En cuántas partes iguales (ciclos) se divide el loop.
-  cyclesIn(render) {
-    const cycle = render.pattern.phrases.flat().reduce((a, b) => a + b, 0);
-    return render.eighths / cycle;
   }
 
   // Cambio de velocidad: se aplica ya, sin perder el lugar de la frase.

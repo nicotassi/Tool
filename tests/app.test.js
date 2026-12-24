@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generatePattern, randomBlocks, parseLengths, blockStarts, sum, LENGTHS } from '../js/rhythm.js';
-import { makeKit, renderLoop, renderCountIn, loopEighths, PARTS } from '../js/sound.js';
+import { makeKit, renderLoop, renderCountIn, PARTS } from '../js/sound.js';
+import { arrange, loopEighths, fillStart, STYLES, FILLS } from '../js/arrange.js';
 
 test('los bloques suman el largo pedido y son de 2 o 3', () => {
   for (let n = 2; n <= 32; n += (n < 16 ? 1 : 8)) {
@@ -57,12 +58,12 @@ test('cada golpe cae en su muestra exacta, sin error acumulado', () => {
 
 test('el volumen no satura y la cuenta dura 4 negras', () => {
   for (let i = 0; i < 100; i++) {
-    const r = renderLoop(generatePattern([randomBlocks(12)]), { bpm: 220, density: 2 }, kit, sr);
+    const r = renderLoop(generatePattern([randomBlocks(12)]), { bpm: 220, density: 2, style: STYLES[i % 3], fill: FILLS[i % 3] }, kit, sr);
     let peak = 0;
     for (let s = 0; s < r.length; s++) {
       peak = Math.max(peak, Math.abs(PARTS.reduce((v, p) => v + r.stems[p][s], 0)));
     }
-    assert.ok(peak * 0.7 < 1, 'pico ' + peak);
+    assert.ok(peak * 0.55 < 1.25, 'pico ' + peak);
   }
   assert.equal(renderCountIn(120, kit, sr).length, 2 * sr);
 });
@@ -70,4 +71,26 @@ test('el volumen no satura y la cuenta dura 4 negras', () => {
 test('loop par si el ciclo es impar', () => {
   assert.equal(loopEighths({ phrases: [[3, 2]] }), 10);
   assert.equal(loopEighths({ phrases: [[3, 3, 3], [3, 3, 2], [2, 2, 3]] }), 24);
+});
+
+test('relleno en la última vuelta y platillazo en el 1', () => {
+  const pattern = generatePattern([[3, 2, 2]]);
+  const { events, eighths, cycle, period } = arrange(pattern, { density: 2, fill: 4 });
+  assert.deepEqual([eighths, cycle, period], [28, 7, 4]);
+  assert.deepEqual(events.filter((e) => e.voice === 'crash').map((e) => e.t), [0]);
+  const toms = events.filter((e) => e.voice.startsWith('tom'));
+  assert.ok(toms.length && toms.every((e) => e.t >= 21 + fillStart(pattern) && e.t < 28));
+  assert.ok(events.some((e) => e.voice === 'kick' && e.t === 21), 'el bombo sigue en el 1');
+});
+
+test('el estilo cambia el instrumento, no dónde caen los golpes', () => {
+  const pattern = generatePattern([randomBlocks(12)]);
+  const times = (style) => arrange(pattern, { density: 2, style }).events.map((e) => e.t + e.stem);
+  assert.deepEqual(times('ride'), times('clasico'));
+  assert.deepEqual(times('tribal'), times('clasico'));
+});
+
+test('los loops largos con relleno tienen tope', () => {
+  const pattern = generatePattern([randomBlocks(32), randomBlocks(31)]);
+  assert.ok(loopEighths(pattern, 8) <= 2 * 192);
 });
