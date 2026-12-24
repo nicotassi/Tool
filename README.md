@@ -1,1 +1,13 @@
-# Tool
+# Renga
+
+Ritmos de batería en compases irregulares para componer encima. Los ritmos se
+arman con bloques de 2 y 3 corcheas.
+
+Es una app web instalable que funciona sin internet, sin dependencias.
+
+- `js/rhythm.js`: genera los ritmos (reglas musicales)
+- `js/sound.js`: sonidos y armado del loop
+- `js/transport.js`: reproducción con el reloj de audio
+- `js/app.js`: pantalla y botones
+- `sw.js`: modo sin internet (subir `VERSION` al cambiar archivos)
+- `tests/`: `npm test`

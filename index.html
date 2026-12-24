@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Renga – ritmos irregulares</title>
+  <meta name="theme-color" content="#0d0d10">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <section id="stage">
+      <div id="info"></div>
+      <div id="blocks"></div>
+      <div id="next" hidden></div>
+      <div id="count" hidden></div>
+    </section>
+
+    <section>
+      <h2>Velocidad <span class="hint">negras por minuto</span></h2>
+      <div class="row tempo">
+        <button id="slower" aria-label="Más lento">−</button>
+        <output id="bpmOut">100</output>
+        <button id="faster" aria-label="Más rápido">+</button>
+      </div>
+      <input id="bpm" type="range" min="40" max="220" step="1" aria-label="Velocidad">
+    </section>
+
+    <section>
+      <h2>Largo de la frase <span class="hint">en corcheas</span></h2>
+      <div id="lengths" class="chips"></div>
+
+      <div id="changingBox" hidden>
+        <label for="changing">Largos de cada frase, en orden</label>
+        <div class="row">
+          <input id="changing" type="text" inputmode="numeric" autocomplete="off">
+          <button id="changingApply">Usar</button>
+        </div>
+        <p id="changingError" class="error" hidden>Escribí de 1 a 8 números entre 2 y 32. Ejemplo: 9 8 7</p>
+      </div>
+
+      <div id="manualBox" hidden>
+        <div id="draft"></div>
+        <div class="chips">
+          <button id="add2">+ 2</button>
+          <button id="add3">+ 3</button>
+          <button id="addPhrase">Otra frase</button>
+          <button id="erase">Borrar</button>
+        </div>
+        <button id="useDraft" class="wide">Usar estos bloques</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Batería</h2>
+      <div id="density" class="chips"></div>
+      <div id="parts" class="chips"></div>
+    </section>
+
+    <section>
+      <h2>Guardados</h2>
+      <div class="row">
+        <input id="name" type="text" placeholder="Nombre del ritmo" autocomplete="off" maxlength="40">
+        <button id="save">Guardar</button>
+      </div>
+      <ul id="saved"></ul>
+    </section>
+
+    <section>
+      <details>
+        <summary>Ajuste de pantalla (Bluetooth)</summary>
+        <p>Si los bloques se iluminan antes de que escuches el golpe, subí este número.</p>
+        <input id="delay" type="range" min="0" max="500" step="10" aria-label="Atraso de pantalla">
+        <output id="delayOut"></output>
+      </details>
+      <p id="status" class="hint"></p>
+    </section>
+  </main>
+
+  <nav>
+    <button id="back" aria-label="Ritmo anterior">⟲<small>Anterior</small></button>
+    <button id="play">▶<small>Tocar</small></button>
+    <button id="another">⤮<small>Otro</small></button>
+  </nav>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
