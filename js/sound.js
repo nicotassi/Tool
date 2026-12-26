@@ -179,6 +179,26 @@ function chokes(events, at, length, sr) {
   return out;
 }
 
+// Compresor: baja lo que pasa del umbral según el volumen de toda la batería.
+// Da una vuelta previa al loop para que la unión no se note.
+export function compress(stems, { threshold, ratio, attack, release, makeup }, sr) {
+  const length = stems[0].length;
+  const up = 1 - Math.exp(-1 / (attack * sr));
+  const down = 1 - Math.exp(-1 / (release * sr));
+  const gain = new Float32Array(length);
+  let env = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < length; i++) {
+      let v = 0;
+      for (const s of stems) v += s[i];
+      v = Math.abs(v);
+      env += (v - env) * (v > env ? up : down);
+      gain[i] = makeup * (env > threshold ? (threshold / env) ** (1 - 1 / ratio) : 1);
+    }
+  }
+  for (const s of stems) for (let i = 0; i < length; i++) s[i] *= gain[i];
+}
+
 // bpm = negras por minuto.
 export function renderLoop(pattern, { bpm, density, style = 'clasico', fill = 0, intensity = 2 }, kit, sr) {
   const { events, eighths, cycle, period } = arrange(pattern, { density, style, fill, intensity });
@@ -195,9 +215,12 @@ export function renderLoop(pattern, { bpm, density, style = 'clasico', fill = 0,
   const choked = chokes(events, at, length, sr);
   for (const e of events) {
     const c = choked.get(e);
-    const level = kit.levels?.[intensity] ?? 1;
-    mix(stems[e.stem], next(e.voice), at(e.t), e.vel * level, c?.stop, c?.fade);
+    mix(stems[e.stem], next(e.voice), at(e.t), e.vel, c?.stop, c?.fade);
   }
+  const drums = [stems.kick, stems.snare, stems.hat];
+  if (kit.bus) compress(drums, kit.bus, sr);
+  const level = kit.levels?.[intensity] ?? 1;
+  if (level !== 1) for (const s of drums) for (let i = 0; i < length; i++) s[i] *= level;
   for (let t = 0; t < eighths; t += 2) mix(stems.quarters, next('quarters'), at(t), 1);
   return {
     stems, length, sampleRate: sr, duration: length / sr,

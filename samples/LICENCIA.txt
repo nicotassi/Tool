@@ -1,4 +1,6 @@
-Grabaciones tomadas de "Virtuosity Drums", de Versilian Studios
-(batería tocada por Austin McMahon), publicadas como CC0 1.0 (dominio público):
-https://github.com/sfzinstruments/virtuosity_drums
-Recortadas, mezcladas a mono y ajustadas en volumen con tools/make-samples.mjs.
+Drum samples provided by DrumGizmo.org
+CrocellKit, grabado por la banda Crocell; mezcla estéreo de Henry Järvinen.
+Licencia Creative Commons Atribución 4.0 (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+https://drumgizmo.org/wiki/doku.php?id=kits:crocellkit
+Cambios: recortadas, pasadas a mono, ecualizadas y saturadas con tools/make-samples.mjs.

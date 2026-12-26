@@ -52,17 +52,19 @@
   "crash-2.wav"
  ],
  "china": [
-  "china-1.wav"
+  "china-1.wav",
+  "china-2.wav"
  ],
  "tomHigh": [
   "tomHigh-1.wav",
   "tomHigh-2.wav"
  ],
+ "tomMid": [
+  "tomMid-1.wav",
+  "tomMid-2.wav"
+ ],
  "tomLow": [
   "tomLow-1.wav",
   "tomLow-2.wav"
- ],
- "quarters": [
-  "quarters-1.wav"
  ]
 }

@@ -31,18 +31,14 @@ export async function loadRecordings(read) {
   return Object.fromEntries(entries);
 }
 
-const GAIN = 1.3;
-
 export function recordedKit(recordings, sr) {
-  const kit = makeKit(sr); // la cuenta de entrada sigue siendo sintética
+  const kit = makeKit(sr); // la cuenta de entrada y las negras siguen siendo sintéticas
   for (const [name, variants] of Object.entries(recordings)) {
-    // Las grabaciones tienen picos más cortos que los sonidos sintéticos,
-    // así que se suben un poco para que se escuchen igual de fuerte.
-    kit[name] = variants.map((v) => resample(v.data, v.rate / sr).map((x) => x * GAIN));
+    kit[name] = variants.map((v) => resample(v.data, v.rate / sr));
   }
-  // La batería grabada tiene dos toms; el del medio es el agudo afinado más abajo.
-  kit.tomMid = recordings.tomHigh.map((v) => resample(v.data, (v.rate / sr) * 0.8).map((x) => x * GAIN));
-  // En las grabaciones la diferencia de volumen entre intensidades se marca más.
-  kit.levels = [0.55, 0.7, 0.85, 1, 1.08];
+  // Compresor sobre toda la batería, como en una mezcla de rock.
+  kit.bus = { threshold: 0.3, ratio: 4, attack: 0.002, release: 0.11, makeup: 1.6 };
+  // La intensidad se aplica después del compresor, para que no la empareje.
+  kit.levels = [0.55, 0.7, 0.85, 0.95, 1];
   return kit;
 }

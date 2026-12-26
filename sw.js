@@ -1,6 +1,6 @@
 // Guarda la app en el celu para que funcione sin internet.
 // Si cambiás cualquier archivo, subí el número de versión.
-const VERSION = 'renga-v5';
+const VERSION = 'renga-v6';
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
   'js/app.js', 'js/arrange.js', 'js/wav.js', 'js/samples.js', 'js/rhythm.js', 'js/sound.js', 'js/transport.js',

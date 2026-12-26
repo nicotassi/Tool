@@ -6,7 +6,7 @@ arman con bloques de 2 y 3 corcheas.
 Es una app web instalable que funciona sin internet, sin dependencias.
 
 - `js/rhythm.js`: genera los ritmos (reglas musicales)
-- `samples/`: batería grabada (CC0), generada con `tools/make-samples.mjs`
+- `samples/`: batería grabada (CrocellKit de DrumGizmo.org, CC BY 4.0), generada con `tools/make-samples.mjs`
 - `js/samples.js`: carga de las grabaciones
 - `js/arrange.js`: estilos y rellenos
 - `js/sound.js`: sonidos y armado del loop

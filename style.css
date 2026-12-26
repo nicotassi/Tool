@@ -50,6 +50,7 @@ ul { list-style: none; margin: 8px 0 0; padding: 0; }
 li { display: flex; gap: 8px; margin-bottom: 8px; }
 li .load { flex: 1; text-align: left; min-width: 0; padding: 6px 14px; }
 li small { display: block; color: var(--dim); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a { color: inherit; }
 summary { min-height: 44px; line-height: 44px; color: var(--dim); }
 
 nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; gap: 10px; justify-content: center; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }

@@ -1,84 +1,93 @@
-// Prepara la batería grabada a partir de "Virtuosity Drums" (Versilian Studios, CC0):
-// https://github.com/sfzinstruments/virtuosity_drums
-// Uso: node tools/make-samples.mjs RUTA/virtuosity_drums-master/Samples
+// Prepara la batería grabada a partir de CrocellKit (DrumGizmo.org, CC BY 4.0),
+// versión estéreo mezclada: https://drumgizmo.org/wiki/doku.php?id=kits:crocellkit
+// Uso: node tools/make-samples.mjs RUTA/CrocellKit_Stereo_MIX
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { encodeWav } from '../js/wav.js';
 
 const RATE = 44100;
 const src = process.argv[2];
-if (!src) throw new Error('Falta la carpeta Samples');
-
-function load(file) {
-  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', `${src}/${file}`, '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'],
-    { maxBuffer: 1 << 28 });
-  return new Float32Array(raw.buffer, raw.byteOffset, raw.length / 4).slice();
-}
+if (!src) throw new Error('Falta la carpeta del kit');
 
 const peakOf = (a) => a.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
 
-// Quita el silencio inicial: el golpe tiene que sonar justo cuando le toca.
-function fromOnset(a) {
-  const limit = peakOf(a) * 0.06;
-  const onset = a.findIndex((v) => Math.abs(v) > limit);
-  const out = a.slice(Math.max(0, onset - 44));
-  for (let i = 0; i < 22 && onset > 44; i++) out[i] *= i / 22;
-  return out;
+// Los golpes de un instrumento, ordenados del más suave al más fuerte.
+function layers(instrument) {
+  const xml = readFileSync(`${src}/${instrument}/${instrument}.xml`, 'utf8');
+  return [...xml.matchAll(/<sample [^>]*power="([^"]+)"[\s\S]*?file="([^"]+)"/g)]
+    .map(([, power, file]) => ({ power: Number(power), file: `${src}/${instrument}/${file}` }))
+    .sort((a, b) => a.power - b.power);
 }
 
-// Mezcla los micrófonos de un mismo golpe, alineados por el ataque.
-function hit(layers, seconds) {
-  const parts = layers.map(([file, gain]) => [fromOnset(load(file)), gain]);
+// Carga un golpe en mono, ya ecualizado.
+function load(file, eq) {
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-af', `pan=mono|c0=0.5*c0+0.5*c1,${eq}`,
+    '-ar', String(RATE), '-f', 'f32le', '-'], { maxBuffer: 1 << 28 });
+  return new Float32Array(raw.buffer, raw.byteOffset, raw.length / 4).slice();
+}
+
+// Recorta el silencio inicial, satura (achata picos y engorda el cuerpo) y apaga la cola.
+function shape(a, seconds, drive) {
+  const peak = peakOf(a);
+  const onset = a.findIndex((v) => Math.abs(v) > peak * 0.08);
+  const start = Math.max(0, onset - 44);
   const out = new Float32Array(Math.round(seconds * RATE));
-  for (const [a, gain] of parts) for (let i = 0; i < out.length && i < a.length; i++) out[i] += a[i] * gain;
-  const fade = Math.round(out.length * 0.25);
+  for (let i = 0; i < out.length && start + i < a.length; i++) {
+    const x = a[start + i] / peak;
+    out[i] = Math.tanh(drive * x) / Math.tanh(drive);
+    if (i < 22 && start) out[i] *= i / 22;
+  }
+  const fade = Math.round(out.length * 0.3);
   for (let i = 0; i < fade; i++) out[out.length - 1 - i] *= (i / fade) ** 2;
   return out;
 }
 
-const kick = (vl, rr) => {
-  const n = `kick_snon_vl${vl}_rr${rr}.flac`;
-  return [[`kickmic/kick/kickmic_${n}`, 1], [`oh/kick/oh_${n}`, 0.7], [`mid/kick/mid_${n}`, 0.5]];
-};
-const snare = (kind, vl) => {
-  const n = `snare_${kind}_vl${vl}.flac`;
-  return [[`oh/snare/oh_${n}`, 1], [`mid/snare/mid_${n}`, 0.7], [`kickmic/snare/kickmic_${n}`, 0.25]];
-};
-const other = (dir, name) => [[`oh/${dir}/oh_${name}.flac`, 1], [`mid/${dir}/mid_${name}.flac`, 0.6]];
-const rr = (dir, name, list = [1, 2]) => list.map((i) => other(dir, `${name}_rr${i}`));
+const eq = (...bands) => bands.map(([f, gain, q = 1]) => `equalizer=f=${f}:width_type=q:w=${q}:g=${gain}`);
+const chain = (highpass, ...bands) => [`highpass=f=${highpass}`, ...eq(...bands)].join(',');
 
-// nombre: [variantes, duración en segundos, volumen máximo]
+const KICK = chain(32, [65, 4], [350, -7], [3800, 7, 0.8]);
+const SNARE = chain(90, [200, 3], [500, -4], [4500, 4, 0.7], [9000, 3]);
+const TOM = chain(55, [110, 3], [450, -7], [4000, 5, 0.8]);
+const CYMBAL = chain(350, [3000, -2], [10000, 3, 0.7]);
+
+// nombre: instrumento(s), qué tan fuerte (0 = lo más suave, 1 = lo más fuerte),
+// duración, volumen máximo, ecualización y saturación.
 const VOICES = {
-  kick: [[kick(4, 1), kick(4, 2)], 0.6, 0.95],
-  kickSoft: [[kick(2, 1), kick(2, 2)], 0.5, 0.75],
-  snare: [[snare('center', 24), snare('center', 25)], 0.6, 0.75],
-  snareSoft: [[snare('center', 9), snare('center', 10)], 0.45, 0.55],
-  snareHard: [[snare('rimshot', 10), snare('rimshot', 11)], 0.8, 0.9],
-  rim: [[snare('crossstick', 9), snare('crossstick', 10)], 0.3, 0.55],
-  hat: [rr('hh', 'hh_closed_vl3'), 0.25, 0.4],
-  half: [rr('hh', 'hh_half_vl3'), 0.45, 0.38],
-  open: [rr('hh', 'hh_34_vl3'), 0.8, 0.36],
-  wash: [rr('hh', 'hh_open_vl3'), 1.1, 0.38],
-  ride: [rr('ride', 'ride_ride_vl2'), 1.4, 0.34],
-  bell: [rr('ride', 'ride_bell_vl2'), 1.4, 0.36],
-  crash: [rr('crash', 'crash_crash_vl3'), 2.4, 0.5],
-  china: [[other('flatride', 'flatride_crash_vl4')], 1.6, 0.4],
-  tomHigh: [[other('htom', 'htom_center_vl11'), other('htom', 'htom_offcenter_vl11')], 0.7, 0.75],
-  tomLow: [[other('ltom', 'ltom_center_vl11'), other('ltom', 'ltom_offcenter_vl9')], 0.9, 0.75],
-  quarters: [[[['perc/close/claves/Claves1_Hit_v2_rr1_Close.wav', 1]]], 0.2, 0.3],
+  kick: { from: ['KDrumR', 'KDrumL'], power: 0.92, seconds: 0.45, peak: 0.95, eq: KICK, drive: 2.6 },
+  kickSoft: { from: ['KDrumR', 'KDrumL'], power: 0.55, seconds: 0.4, peak: 0.7, eq: KICK, drive: 1.8 },
+  snare: { from: ['Snare'], power: 0.82, seconds: 0.6, peak: 0.85, eq: SNARE, drive: 2.8 },
+  snareSoft: { from: ['Snare'], power: 0.45, seconds: 0.4, peak: 0.55, eq: SNARE, drive: 1.6 },
+  snareHard: { from: ['SnareRimShot'], power: 0.95, seconds: 0.75, peak: 0.95, eq: SNARE, drive: 3 },
+  rim: { from: ['SnareRim'], power: 0.6, seconds: 0.25, peak: 0.55, eq: chain(200, [1800, 2], [500, -3]), drive: 1.5 },
+  hat: { from: ['HihatClosed'], power: 0.6, seconds: 0.22, peak: 0.36, eq: CYMBAL, drive: 1.5 },
+  half: { from: ['HihatSemiOpen'], power: 0.65, seconds: 0.5, peak: 0.36, eq: CYMBAL, drive: 1.6 },
+  open: { from: ['HihatOpen'], power: 0.55, seconds: 0.8, peak: 0.36, eq: CYMBAL, drive: 1.6 },
+  wash: { from: ['HihatOpen'], power: 0.85, seconds: 1.1, peak: 0.4, eq: CYMBAL, drive: 2 },
+  ride: { from: ['RideR'], power: 0.6, seconds: 1.4, peak: 0.34, eq: CYMBAL, drive: 1.5 },
+  bell: { from: ['RideRBell'], power: 0.75, seconds: 1.4, peak: 0.42, eq: CYMBAL, drive: 1.5 },
+  crash: { from: ['CrashL', 'CrashR'], power: 0.9, seconds: 2.4, peak: 0.55, eq: CYMBAL, drive: 1.8 },
+  china: { from: ['ChinaL', 'ChinaR'], power: 0.85, seconds: 1.3, peak: 0.45, eq: CYMBAL, drive: 1.8 },
+  tomHigh: { from: ['Tom1'], power: 0.85, seconds: 0.7, peak: 0.8, eq: TOM, drive: 2.4 },
+  tomMid: { from: ['Tom2'], power: 0.85, seconds: 0.8, peak: 0.8, eq: TOM, drive: 2.4 },
+  tomLow: { from: ['FTom1'], power: 0.85, seconds: 1, peak: 0.85, eq: TOM, drive: 2.4 },
 };
 
 const index = {};
 let total = 0;
-for (const [name, [variants, seconds, peak]] of Object.entries(VOICES)) {
-  const hits = variants.map((layers) => hit(layers, seconds));
-  const scale = peak / Math.max(...hits.map(peakOf));
-  index[name] = hits.map((a, i) => {
-    const file = `${name}-${i + 1}.wav`;
-    const bytes = encodeWav(a.map((v) => v * scale), RATE);
-    writeFileSync(new URL(`../samples/${file}`, import.meta.url), bytes);
+for (const [name, v] of Object.entries(VOICES)) {
+  // Dos tomas distintas para que los golpes repetidos no suenen idénticos.
+  const picks = [0, 1].map((n) => {
+    const list = layers(v.from[n % v.from.length]);
+    const at = Math.round(v.power * (list.length - 1));
+    return list[v.from.length > 1 ? at : Math.max(0, at - n)];
+  });
+  index[name] = picks.map(({ file }, i) => {
+    const data = shape(load(file, v.eq), v.seconds, v.drive).map((x) => x * v.peak);
+    const out = `${name}-${i + 1}.wav`;
+    const bytes = encodeWav(data, RATE);
+    writeFileSync(new URL(`../samples/${out}`, import.meta.url), bytes);
     total += bytes.length;
-    return file;
+    return out;
   });
 }
 writeFileSync(new URL('../samples/index.json', import.meta.url), JSON.stringify(index, null, 1));
