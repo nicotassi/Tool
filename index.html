@@ -14,11 +14,31 @@
 </head>
 <body>
   <main>
+    <div class="row tabs">
+      <button id="tabGen">Generar</button>
+      <button id="tabPaint">Pintar</button>
+    </div>
+
     <section id="stage">
       <div id="info"></div>
       <div id="blocks"></div>
       <div id="next" hidden></div>
       <div id="count" hidden></div>
+    </section>
+
+    <section class="paint">
+      <div class="chips">
+        <button id="brush">✏️ Pintando</button>
+        <button id="copyPaint">Copiar ritmo</button>
+        <button id="clearPaint">Borrar todo</button>
+      </div>
+      <div id="gridBox"><div id="grid"></div></div>
+      <p class="hint">Un toque: golpe fuerte. Otro: suave. Otro: nada. Arrastrá el dedo para pintar varios. Para correr la grilla, arrastrá los nombres o los números, o pasá a "Moviendo".</p>
+      <div class="chips">
+        <button id="add2Paint">+ bloque de 2</button>
+        <button id="add3Paint">+ bloque de 3</button>
+        <button id="removeBlock">Quitar bloque</button>
+      </div>
     </section>
 
     <section>
@@ -32,7 +52,7 @@
       <input id="bpm" type="range" min="40" max="220" step="1" aria-label="Velocidad">
     </section>
 
-    <section>
+    <section class="gen">
       <h2>Largo de la frase <span class="hint">en corcheas</span></h2>
       <div id="lengths" class="chips"></div>
 
@@ -59,19 +79,23 @@
 
     <section>
       <h2>Batería</h2>
-      <button id="redrum" class="wide">Otra batería, mismos bloques</button>
-      <h3>Batería</h3>
+      <h3>Sonido</h3>
       <div id="drums" class="chips"></div>
+      <h3>Qué suena</h3>
+      <div id="parts" class="chips"></div>
+      <div class="gen">
+      <button id="redrum" class="wide">Otra batería, mismos bloques</button>
       <h3>Intensidad</h3>
       <div id="intensity" class="chips"></div>
       <h3>Sonido que lleva el pulso</h3>
       <div id="style" class="chips"></div>
       <h3>Carga</h3>
       <div id="density" class="chips"></div>
+      <h3>Doble bombo</h3>
+      <div id="double" class="chips"></div>
       <h3>Relleno (cada cuántas vueltas)</h3>
       <div id="fill" class="chips"></div>
-      <h3>Qué suena</h3>
-      <div id="parts" class="chips"></div>
+      </div>
     </section>
 
     <section>

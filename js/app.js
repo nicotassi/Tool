@@ -3,6 +3,8 @@ import { PARTS, makeKit, renderLoop } from './sound.js';
 import { Transport } from './transport.js';
 import { INTENSITIES } from './arrange.js';
 import { loadRecordings, recordedKit } from './samples.js';
+import { fromGenerated, toPattern, addBlock, removeBlock } from './paint.js';
+import { createEditor } from './editor.js';
 import { loopSamples, encodeWav, fileName, WAV_RATE } from './wav.js';
 
 const $ = (id) => document.getElementById(id);
@@ -29,12 +31,19 @@ const state = {
   mutes: { kick: false, snare: false, hat: false, quarters: true },
   delay: 0,
   pattern: null,
+  double: 0,
+  mode: 'gen', // 'gen' (la app genera) | 'paint' (pintar a mano)
+  paint: toPattern([[3, 3, 2]], new Map()),
   ...read(SETTINGS, {}),
 };
 const history = [];
 let transport = null;
 
 const persist = () => write(SETTINGS, state);
+
+const painting = () => state.mode === 'paint';
+// El ritmo de la pestaña abierta: es el que suena, se guarda y se exporta.
+const current = () => (painting() ? state.paint : state.pattern);
 
 // ---------- Ritmos ----------
 
@@ -67,7 +76,7 @@ const atNewSpeed = (r) => render(r.pattern, { ...r, bpm: state.bpm });
 
 function changeSetting(key, value) {
   state[key] = value;
-  if (transport?.playing) transport.queue(render(state.pattern));
+  if (transport?.playing) transport.queue(render(current()));
   persist();
   refresh();
 }
@@ -84,6 +93,54 @@ function setPattern(pattern, { remember = true } = {}) {
 }
 
 const another = () => setPattern(generatePattern(phrasesFor(state.length)));
+
+// ---------- Pintar ----------
+
+const undo = [];
+let repaint = 0;
+
+function setPaint(pattern, { remember = true } = {}) {
+  if (remember) {
+    undo.push(state.paint);
+    if (undo.length > 100) undo.shift();
+  }
+  const sameShape = JSON.stringify(pattern.phrases) === JSON.stringify(state.paint.phrases);
+  state.paint = pattern;
+  persist();
+  editor.show(pattern);
+  refresh();
+  if (!transport?.playing) return;
+  clearTimeout(repaint);
+  repaint = setTimeout(() => {
+    if (!transport.playing) return;
+    // Si cambió el largo (o está la cuenta), entra al empezar la vuelta.
+    if (!sameShape || transport.countingIn) transport.queue(render(state.paint));
+    // Si solo se pintó, suena ya, sin perder el lugar.
+    else transport.retime((r) => (r.pattern.painted ? render(state.paint) : atNewSpeed(r)));
+  }, 80);
+}
+
+const editor = createEditor($('grid'), {
+  onPaint(pattern, { first, voice, soft }) {
+    // Un trazo entero se deshace de una sola vez.
+    setPaint(pattern, { remember: first });
+    if (voice && !transport?.playing && !loading) {
+      audio();
+      const kit = kitFor(state.drums, transport.ctx.sampleRate);
+      const sound = soft ? { kick: 'kickSoft', snare: 'snareSoft' }[voice] ?? voice : voice;
+      transport.preview([].concat(kit[sound])[0], soft ? 0.5 : 1);
+    }
+  },
+});
+
+function setMode(mode) {
+  if (state.mode === mode) return;
+  state.mode = mode;
+  document.body.dataset.mode = mode;
+  if (transport?.playing) transport.queue(render(current()));
+  persist();
+  refresh();
+}
 
 // ---------- Audio ----------
 
@@ -104,7 +161,7 @@ function togglePlay() {
   if (loading) return;
   audio();
   if (transport.playing) transport.stop();
-  else transport.play(render(state.pattern));
+  else transport.play(render(current()));
   keepAwake();
   refresh();
 }
@@ -187,22 +244,23 @@ function light(cell, dot) {
 }
 
 function frame() {
-  let shown = state.pattern;
-  let cell = null, dot = 0, count = 0, turn = '', outdated = false;
+  let shown = current();
+  let cell = null, dot = 0, count = 0, turn = '', outdated = false, step = -1;
   if (transport?.playing) {
     const ctx = transport.ctx;
     const latency = ctx.outputLatency || ctx.baseLatency || 0;
     const pos = transport.position(ctx.currentTime - latency - state.delay / 1000);
     const r = pos.render;
     shown = r.pattern;
-    outdated = r.density !== state.density || r.style !== state.style || r.fill !== state.fill ||
-      r.intensity !== state.intensity || r.drums !== state.drums;
+    outdated = r.drums !== state.drums || (!shown.painted && ['density', 'style', 'fill', 'intensity', 'double']
+      .some((key) => r[key] !== state[key]));
     if (shown !== drawn) drawBlocks(shown);
     if (pos.count) count = pos.count;
     else {
       const t = pos.eighth % cells[cells.length - 1].end;
       cell = cells.find((c) => t >= c.start && t < c.end);
       dot = cell ? Math.floor(t - cell.start) : 0;
+      if (shown.painted) step = Math.floor(t * 2);
       if (r.fill && r.period > 1) {
         const n = (Math.floor(pos.eighth / r.cycle) % r.period) + 1;
         turn = n === r.period ? `Vuelta ${n} de ${r.period} · ¡relleno!` : `Vuelta ${n} de ${r.period}`;
@@ -210,10 +268,15 @@ function frame() {
     }
   } else if (shown !== drawn) drawBlocks(shown);
   light(cell, dot);
+  editor.highlight(step);
   $('count').hidden = !count;
   if (count) $('count').textContent = count;
   let message = turn;
-  if (shown !== state.pattern) message = `Sigue: ${describe(state.pattern)} (entra al terminar)`;
+  const next = current();
+  // Cambios chicos al pintar entran solos: no hace falta avisar.
+  const waiting = shown !== next && !(shown.painted && next.painted &&
+    JSON.stringify(shown.phrases) === JSON.stringify(next.phrases));
+  if (waiting) message = `Sigue: ${describe(next)} (entra al terminar)`;
   else if (outdated) message = 'El cambio entra al terminar la frase';
   $('next').hidden = !message;
   if ($('next').textContent !== message) $('next').textContent = message;
@@ -254,6 +317,14 @@ function refresh() {
 
   $('density').replaceChildren(...['Simple', 'Media', 'Cargada'].map((label, level) =>
     chip(label, state.density === level, () => changeSetting('density', level))));
+  document.body.dataset.mode = state.mode;
+  $('tabGen').setAttribute('aria-pressed', !painting());
+  $('tabPaint').setAttribute('aria-pressed', painting());
+  $('removeBlock').disabled = state.paint.phrases.flat().length < 2;
+  $('add2Paint').disabled = !addBlock(state.paint, 2);
+  $('add3Paint').disabled = !addBlock(state.paint, 3);
+  $('double').replaceChildren(...[['No', 0], ['Corcheas', 1], ['Semicorcheas', 2]]
+    .map(([label, value]) => chip(label, state.double === value, () => changeSetting('double', value))));
   $('drums').replaceChildren(...[['Grabada', 'real'], ['Electrónica', 'synth']]
     .map(([label, value]) => chip(label, state.drums === value, () => changeSetting('drums', value))));
   $('intensity').replaceChildren(...INTENSITIES.map(({ name }, level) =>
@@ -275,7 +346,9 @@ function refresh() {
   $('play').disabled = loading;
   $('play').classList.toggle('playing', playing);
   $('play').innerHTML = playing ? '■<small>Parar</small>' : '▶<small>Tocar</small>';
-  $('back').disabled = !history.length;
+  $('back').disabled = !(painting() ? undo : history).length;
+  $('back').innerHTML = painting() ? '⟲<small>Deshacer</small>' : '⟲<small>Anterior</small>';
+  $('another').disabled = painting();
 }
 
 function editDraft(change) {
@@ -294,15 +367,25 @@ function drawSaved() {
     load.className = 'load';
     load.textContent = item.name;
     const detail = document.createElement('small');
-    detail.textContent = `${describe(item.pattern)} · ${item.bpm}`;
+    detail.textContent = `${item.pattern.painted ? 'Pintado · ' : ''}${describe(item.pattern)} · ${item.bpm}`;
     load.append(detail);
     load.addEventListener('click', () => {
+      state.double = item.double ?? 0;
       state.density = item.density;
       state.style = item.style ?? 'clasico';
       state.fill = item.fill ?? 0;
       state.intensity = item.intensity ?? 2;
       setBpmQuiet(item.bpm);
-      setPattern(item.pattern); // entra, con su velocidad, al terminar la frase
+      // Entra, con su velocidad, al terminar la frase.
+      if (item.pattern.painted) {
+        state.mode = 'paint';
+        setPaint(item.pattern);
+        if (transport?.playing) transport.queue(render(state.paint));
+        clearTimeout(repaint);
+      } else {
+        state.mode = 'gen';
+        setPattern(item.pattern);
+      }
       $('name').value = item.name;
     });
     const del = document.createElement('button');
@@ -330,8 +413,8 @@ function setBpmQuiet(bpm) {
 function save() {
   const list = read(SAVED, []);
   const name = $('name').value.trim() || `Ritmo ${list.length + 1}`;
-  const { pattern, bpm, density, style, fill, intensity } = state;
-  const entry = { name, pattern, bpm, density, style, fill, intensity };
+  const { bpm, density, style, fill, intensity, double } = state;
+  const entry = { name, pattern: current(), bpm, density, style, fill, intensity, double };
   const i = list.findIndex((x) => x.name === name);
   if (i >= 0 && !confirm(`Ya hay un "${name}". ¿Lo reemplazo?`)) return;
   if (i >= 0) list[i] = entry; else list.unshift(entry);
@@ -345,13 +428,13 @@ function save() {
 // ---------- Exportar ----------
 
 function wavFile() {
-  const name = fileName($('name').value, state.pattern, state.bpm);
+  const name = fileName($('name').value, current(), state.bpm);
   if (PARTS.every((p) => state.mutes[p])) {
     $('status').textContent = $('exportStatus').textContent = 'Está todo apagado: prendé algún instrumento.';
     return null;
   }
   const kit = kitFor(state.drums, WAV_RATE);
-  const bytes = encodeWav(loopSamples(state.pattern, state, state.mutes, kit));
+  const bytes = encodeWav(loopSamples(current(), state, state.mutes, kit));
   return new File([bytes], name, { type: 'audio/wav' });
 }
 
@@ -409,7 +492,20 @@ document.addEventListener('keydown', (e) => {
 });
 $('another').addEventListener('click', another);
 $('back').addEventListener('click', () => {
-  if (history.length) setPattern(history.pop(), { remember: false });
+  if (painting()) {
+    if (undo.length) setPaint(undo.pop(), { remember: false });
+  } else if (history.length) setPattern(history.pop(), { remember: false });
+});
+$('tabGen').addEventListener('click', () => setMode('gen'));
+$('tabPaint').addEventListener('click', () => setMode('paint'));
+$('add2Paint').addEventListener('click', () => setPaint(addBlock(state.paint, 2)));
+$('add3Paint').addEventListener('click', () => setPaint(addBlock(state.paint, 3)));
+$('removeBlock').addEventListener('click', () => setPaint(removeBlock(state.paint)));
+$('clearPaint').addEventListener('click', () => setPaint(toPattern(state.paint.phrases, new Map())));
+$('copyPaint').addEventListener('click', () => setPaint(fromGenerated(state.pattern, state)));
+$('brush').addEventListener('click', () => {
+  const moving = $('grid').classList.toggle('moving');
+  $('brush').textContent = moving ? '✋ Moviendo' : '✏️ Pintando';
 });
 $('bpm').addEventListener('input', (e) => setBpm(Number(e.target.value)));
 $('slower').addEventListener('click', () => setBpm(state.bpm - 2));
@@ -442,6 +538,7 @@ $('delay').addEventListener('input', (e) => {
 
 if (!state.pattern) state.pattern = generatePattern([[3, 2, 2, 2, 3]]);
 setBpmQuiet(state.bpm);
+editor.show(state.paint);
 refresh();
 drawSaved();
 requestAnimationFrame(frame);

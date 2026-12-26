@@ -37,7 +37,7 @@ export function recordedKit(recordings, sr) {
     kit[name] = variants.map((v) => resample(v.data, v.rate / sr));
   }
   // Compresor sobre toda la batería, como en una mezcla de rock.
-  kit.bus = { threshold: 0.3, ratio: 4, attack: 0.002, release: 0.11, makeup: 1.6 };
+  kit.bus = { threshold: 0.26, ratio: 6, attack: 0.001, release: 0.09, makeup: 1.6 };
   // La intensidad se aplica después del compresor, para que no la empareje.
   kit.levels = [0.55, 0.7, 0.85, 0.95, 1];
   return kit;

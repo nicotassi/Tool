@@ -33,6 +33,19 @@ export class Transport {
 
   setMute(part, muted) { this.gains[part].gain.value = muted ? 0 : 1; }
 
+  // Escuchar un solo golpe al pintar.
+  preview(data, gain = 1) {
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.buffer(data);
+    const g = this.ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g);
+    g.connect(this.master);
+    src.start();
+  }
+
+  get countingIn() { return !!this.countIn && this.ctx.currentTime < this.countIn.end; }
+
   buffer(data) {
     const b = this.ctx.createBuffer(1, data.length, this.ctx.sampleRate);
     b.getChannelData(0).set(data);

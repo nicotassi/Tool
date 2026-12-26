@@ -200,8 +200,8 @@ export function compress(stems, { threshold, ratio, attack, release, makeup }, s
 }
 
 // bpm = negras por minuto.
-export function renderLoop(pattern, { bpm, density, style = 'clasico', fill = 0, intensity = 2 }, kit, sr) {
-  const { events, eighths, cycle, period } = arrange(pattern, { density, style, fill, intensity });
+export function renderLoop(pattern, { bpm, density, style = 'clasico', fill = 0, intensity = 2, double = 0 }, kit, sr) {
+  const { events, eighths, cycle, period } = arrange(pattern, { density, style, fill, intensity, double });
   const length = Math.round(eighths * (30 / bpm) * sr);
   const stems = Object.fromEntries(PARTS.map((p) => [p, new Float32Array(length)]));
   const at = (t) => Math.round((t / eighths) * length);
@@ -219,12 +219,12 @@ export function renderLoop(pattern, { bpm, density, style = 'clasico', fill = 0,
   }
   const drums = [stems.kick, stems.snare, stems.hat];
   if (kit.bus) compress(drums, kit.bus, sr);
-  const level = kit.levels?.[intensity] ?? 1;
+  const level = kit.levels?.[pattern.painted ? 3 : intensity] ?? 1;
   if (level !== 1) for (const s of drums) for (let i = 0; i < length; i++) s[i] *= level;
   for (let t = 0; t < eighths; t += 2) mix(stems.quarters, next('quarters'), at(t), 1);
   return {
     stems, length, sampleRate: sr, duration: length / sr,
-    eighths, cycle, period, pattern, bpm, density, style, fill, intensity,
+    eighths, cycle, period, pattern, bpm, density, style, fill, intensity, double,
   };
 }
 

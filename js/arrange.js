@@ -16,6 +16,14 @@ export const INTENSITIES = [
 ];
 const MAX_EIGHTHS = 192; // tope de memoria para loops con relleno
 
+// En qué canal (botones "Qué suena") va cada sonido pintado.
+const STEM = {
+  kick: 'kick', snare: 'snare', snareHard: 'snare', rim: 'snare',
+  tomHigh: 'snare', tomMid: 'snare', tomLow: 'snare',
+  hat: 'hat', half: 'hat', open: 'hat', ride: 'hat', bell: 'hat', crash: 'hat', china: 'hat',
+};
+const SOFTER = { kick: 'kickSoft', snare: 'snareSoft' };
+
 // Cada cuántas vueltas hay relleno (1 = sin relleno).
 export function fillPeriod(pattern, fill) {
   if (!fill) return 1;
@@ -39,7 +47,20 @@ export function fillStart(pattern) {
 // Variación leve de volumen, siempre igual para el mismo ritmo.
 const human = (t) => 1 + 0.08 * Math.sin(t * 12.9898 + 1);
 
-export function arrange(pattern, { density = 1, style = 'clasico', fill = 0, intensity = 2 } = {}) {
+export function arrange(pattern, { density = 1, style = 'clasico', fill = 0, intensity = 2, double = 0 } = {}) {
+  // Lo pintado suena tal cual: sin estilos, carga ni rellenos.
+  if (pattern.painted) {
+    const events = [];
+    const cycle = totalEighths(pattern);
+    const eighths = loopEighths(pattern);
+    for (let offset = 0; offset < eighths; offset += cycle) {
+      for (const h of pattern.hits) {
+        const voice = h.vel < 0.7 ? SOFTER[h.part] ?? h.part : h.part;
+        events.push({ t: offset + h.t, stem: STEM[h.part], voice, vel: h.vel });
+      }
+    }
+    return { events, eighths, cycle, period: 1 };
+  }
   const level = INTENSITIES[intensity];
   const cycle = totalEighths(pattern);
   const eighths = loopEighths(pattern, fill);
@@ -104,6 +125,14 @@ export function arrange(pattern, { density = 1, style = 'clasico', fill = 0, int
       else if (h.lvl === 0) add(t, 'snare', level.snare, vel * level.snareVel);
       // Los golpes fantasma van siempre con el parche, sin aro ni rimshot.
       else if (level.ghosts) add(t, 'snare', 'snareSoft', vel * level.ghosts);
+    }
+
+    // Doble bombo parejo: 1 = corcheas, 2 = semicorcheas.
+    if (double) {
+      const busy = new Set(events.filter((e) => e.stem === 'kick').map((e) => e.t));
+      for (let t = 0; t < cycle; t += double === 2 ? 0.5 : 1) {
+        if (!busy.has(offset + t)) add(offset + t, 'kick', level.kick, (t % 1 ? 0.6 : 0.72) * level.kickVel);
+      }
     }
 
     // Platillazos: después del relleno; fuerte, en cada vuelta; muy fuerte, en cada frase.

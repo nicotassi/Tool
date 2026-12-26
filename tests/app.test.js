@@ -4,6 +4,7 @@ import { generatePattern, randomBlocks, parseLengths, blockStarts, sum, LENGTHS 
 import { makeKit, renderLoop, renderCountIn, PARTS } from '../js/sound.js';
 import { arrange, loopEighths, fillStart, STYLES, FILLS } from '../js/arrange.js';
 import { loopSamples, encodeWav, fileName, WAV_RATE } from '../js/wav.js';
+import { toPattern, toCells, fromGenerated, addBlock, removeBlock, ROWS, ON, SOFT, MAX_PAINT } from '../js/paint.js';
 import { soften } from '../js/transport.js';
 import { readFile } from 'node:fs/promises';
 import { loadRecordings, recordedKit } from '../js/samples.js';
@@ -195,4 +196,27 @@ test('el hi-hat abierto se apaga al cerrarlo', () => {
 
 test('el limitador nunca deja pasar de 1', () => {
   for (let x = -10; x <= 10; x += 0.01) assert.ok(Math.abs(soften(x)) < 0.99);
+});
+
+test('lo pintado suena en su paso, tal cual', () => {
+  const cells = new Map([['kick:0', ON], ['snare:5', SOFT], ['china:9', ON]]);
+  const pattern = toPattern([[3, 2]], cells);
+  assert.deepEqual(toCells(pattern), cells);
+  const { events, eighths } = arrange(pattern, { density: 0, intensity: 0, style: 'tribal', fill: 4 });
+  assert.equal(eighths, 10);
+  assert.deepEqual(events.slice(0, 3).map((e) => [e.t, e.voice, e.stem]),
+    [[0, 'kick', 'kick'], [2.5, 'snareSoft', 'snare'], [4.5, 'china', 'hat']]);
+  for (const [voice] of ROWS) assert.ok(kit[voice] && recordedKit(recordings, sr)[voice], voice);
+});
+
+test('copiar un ritmo generado y cambiarle bloques', () => {
+  const pattern = generatePattern([[3, 2, 2]], rng);
+  const copy = fromGenerated(pattern, { density: 2, intensity: 4, style: 'ride', double: 2 });
+  assert.ok(copy.painted && copy.hits.length && copy.hits.every((h) => h.t < 7 && (h.t * 2) % 1 === 0));
+  for (let t = 0; t < 7; t += 0.5) assert.ok(copy.hits.some((h) => h.part === 'kick' && h.t === t));
+  const longer = addBlock(copy, 3);
+  assert.deepEqual(longer.phrases, [[3, 2, 2, 3]]);
+  assert.deepEqual(removeBlock(longer), copy);
+  assert.equal(removeBlock(toPattern([[2]], new Map())), null);
+  assert.equal(addBlock(toPattern([[MAX_PAINT - 1]], new Map()), 2), null);
 });

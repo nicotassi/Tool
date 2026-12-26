@@ -8,6 +8,7 @@ Es una app web instalable que funciona sin internet, sin dependencias.
 - `js/rhythm.js`: genera los ritmos (reglas musicales)
 - `samples/`: batería grabada (CrocellKit de DrumGizmo.org, CC BY 4.0), generada con `tools/make-samples.mjs`
 - `js/samples.js`: carga de las grabaciones
+- `js/paint.js`, `js/editor.js`: la pestaña para pintar
 - `js/arrange.js`: estilos y rellenos
 - `js/sound.js`: sonidos y armado del loop
 - `js/wav.js`: exportar a WAV
