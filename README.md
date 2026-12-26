@@ -8,6 +8,7 @@ Es una app web instalable que funciona sin internet, sin dependencias.
 - `js/rhythm.js`: genera los ritmos (reglas musicales)
 - `js/arrange.js`: estilos y rellenos
 - `js/sound.js`: sonidos y armado del loop
+- `js/wav.js`: exportar a WAV
 - `js/transport.js`: reproducción con el reloj de audio
 - `js/app.js`: pantalla y botones
 - `sw.js`: modo sin internet (subir `VERSION` al cambiar archivos)

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { generatePattern, randomBlocks, parseLengths, blockStarts, sum, LENGTHS } from '../js/rhythm.js';
 import { makeKit, renderLoop, renderCountIn, PARTS } from '../js/sound.js';
 import { arrange, loopEighths, fillStart, STYLES, FILLS } from '../js/arrange.js';
+import { loopSamples, encodeWav, fileName, WAV_RATE } from '../js/wav.js';
 
 test('los bloques suman el largo pedido y son de 2 o 3', () => {
   for (let n = 2; n <= 32; n += (n < 16 ? 1 : 8)) {
@@ -93,4 +94,21 @@ test('el estilo cambia el instrumento, no dónde caen los golpes', () => {
 test('los loops largos con relleno tienen tope', () => {
   const pattern = generatePattern([randomBlocks(32), randomBlocks(31)]);
   assert.ok(loopEighths(pattern, 8) <= 2 * 192);
+});
+
+test('el WAV dura exactamente una vuelta y respeta lo apagado', () => {
+  const pattern = generatePattern([[3, 2, 2]]);
+  const k = makeKit(WAV_RATE);
+  const settings = { bpm: 100, density: 1, style: 'clasico', fill: 0 };
+  const off = { kick: false, snare: false, hat: false, quarters: true };
+  const eighth = 0.3 * WAV_RATE;
+  assert.equal(loopSamples(pattern, settings, off, k).length, Math.round(7 * eighth));
+  assert.equal(loopSamples(pattern, settings, { ...off, quarters: false }, k).length, Math.round(14 * eighth));
+  assert.equal(loopSamples(pattern, { ...settings, fill: 4 }, off, k).length, Math.round(28 * eighth));
+  const silent = loopSamples(pattern, settings, { kick: true, snare: true, hat: true, quarters: true }, k);
+  assert.ok(silent.every((v) => v === 0));
+  const wav = encodeWav(new Float32Array([0, 1, -1]));
+  assert.equal(String.fromCharCode(...wav.slice(0, 4)), 'RIFF');
+  assert.equal(wav.length, 50);
+  assert.equal(fileName('a/b', pattern, 90), 'a-b 90bpm.wav');
 });

@@ -1,6 +1,7 @@
 import { LENGTHS, MAX_PHRASE, sum, randomBlocks, generatePattern, parseLengths, describe } from './rhythm.js';
-import { makeKit, renderLoop } from './sound.js';
+import { PARTS, makeKit, renderLoop } from './sound.js';
 import { Transport } from './transport.js';
+import { loopSamples, encodeWav, fileName, WAV_RATE } from './wav.js';
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS = 'renga.settings';
@@ -314,6 +315,47 @@ function save() {
   $('name').value = '';
   drawSaved();
 }
+
+// ---------- Exportar ----------
+
+let wavKit = null;
+function wavFile() {
+  const name = fileName($('name').value, state.pattern, state.bpm);
+  if (PARTS.every((p) => state.mutes[p])) {
+    $('status').textContent = $('exportStatus').textContent = 'Está todo apagado: prendé algún instrumento.';
+    return null;
+  }
+  wavKit ??= makeKit(WAV_RATE);
+  const bytes = encodeWav(loopSamples(state.pattern, state, state.mutes, wavKit));
+  return new File([bytes], name, { type: 'audio/wav' });
+}
+
+function download() {
+  const file = wavFile();
+  if (!file) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  $('exportStatus').textContent = `Descargado: ${file.name}`;
+}
+
+async function share() {
+  const file = wavFile();
+  if (!file) return;
+  try {
+    await navigator.share({ files: [file] });
+    $('exportStatus').textContent = '';
+  } catch (e) {
+    if (e.name !== 'AbortError') $('exportStatus').textContent = 'No se pudo compartir. Probá con Descargar.';
+  }
+}
+
+$('download').addEventListener('click', download);
+$('share').addEventListener('click', share);
+// Compartir solo aparece si el celu puede mandar archivos de audio.
+$('share').hidden = !navigator.canShare?.({ files: [new File([], 'a.wav', { type: 'audio/wav' })] });
 
 // ---------- Arranque ----------
 
