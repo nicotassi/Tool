@@ -1,6 +1,8 @@
 import { LENGTHS, MAX_PHRASE, sum, randomBlocks, generatePattern, parseLengths, describe } from './rhythm.js';
 import { PARTS, makeKit, renderLoop } from './sound.js';
 import { Transport } from './transport.js';
+import { INTENSITIES } from './arrange.js';
+import { loadRecordings, recordedKit } from './samples.js';
 import { loopSamples, encodeWav, fileName, WAV_RATE } from './wav.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,6 +19,8 @@ function write(key, value) {
 const state = {
   style: 'clasico',
   fill: 0,
+  intensity: 2,
+  drums: 'real', // 'real' (grabada) | 'synth'
   bpm: 100,
   density: 1,
   length: 'random', // 'random' | número | 'changing' | 'manual'
@@ -41,8 +45,22 @@ function phrasesFor(length) {
   return [randomBlocks(n)];
 }
 
-const render = (pattern, settings = state) =>
-  renderLoop(pattern, settings, transport.kit, transport.ctx.sampleRate);
+let recordings = null; // la batería grabada, una vez cargada
+let loading = true;
+const kits = new Map();
+
+function kitFor(drums, sr) {
+  const real = drums === 'real' && recordings;
+  const key = (real ? 'real' : 'synth') + sr;
+  if (!kits.has(key)) kits.set(key, real ? recordedKit(recordings, sr) : makeKit(sr));
+  return kits.get(key);
+}
+
+function render(pattern, settings = state) {
+  const sr = transport.ctx.sampleRate;
+  transport.kit = kitFor(settings.drums, sr);
+  return { ...renderLoop(pattern, settings, transport.kit, sr), drums: settings.drums };
+}
 
 // Misma batería que estaba sonando, a la velocidad nueva.
 const atNewSpeed = (r) => render(r.pattern, { ...r, bpm: state.bpm });
@@ -75,7 +93,7 @@ function audio() {
     // En iPhone esto hace que suene aunque esté puesto el modo silencio.
     if (navigator.audioSession) navigator.audioSession.type = 'playback';
     const ctx = new Ctx({ latencyHint: 'interactive' });
-    transport = new Transport(ctx, makeKit(ctx.sampleRate));
+    transport = new Transport(ctx, kitFor(state.drums, ctx.sampleRate));
     for (const [part, muted] of Object.entries(state.mutes)) transport.setMute(part, muted);
   }
   if (transport.ctx.state !== 'running') transport.ctx.resume();
@@ -83,6 +101,7 @@ function audio() {
 }
 
 function togglePlay() {
+  if (loading) return;
   audio();
   if (transport.playing) transport.stop();
   else transport.play(render(state.pattern));
@@ -176,7 +195,8 @@ function frame() {
     const pos = transport.position(ctx.currentTime - latency - state.delay / 1000);
     const r = pos.render;
     shown = r.pattern;
-    outdated = r.density !== state.density || r.style !== state.style || r.fill !== state.fill;
+    outdated = r.density !== state.density || r.style !== state.style || r.fill !== state.fill ||
+      r.intensity !== state.intensity || r.drums !== state.drums;
     if (shown !== drawn) drawBlocks(shown);
     if (pos.count) count = pos.count;
     else {
@@ -234,6 +254,10 @@ function refresh() {
 
   $('density').replaceChildren(...['Simple', 'Media', 'Cargada'].map((label, level) =>
     chip(label, state.density === level, () => changeSetting('density', level))));
+  $('drums').replaceChildren(...[['Grabada', 'real'], ['Electrónica', 'synth']]
+    .map(([label, value]) => chip(label, state.drums === value, () => changeSetting('drums', value))));
+  $('intensity').replaceChildren(...INTENSITIES.map(({ name }, level) =>
+    chip(name, state.intensity === level, () => changeSetting('intensity', level))));
   $('style').replaceChildren(...[['Hi-hat', 'clasico'], ['Ride', 'ride'], ['Toms (tribal)', 'tribal']]
     .map(([label, value]) => chip(label, state.style === value, () => changeSetting('style', value))));
   $('fill').replaceChildren(...[['Sin relleno', 0], ['Cada 4', 4], ['Cada 8', 8]]
@@ -248,6 +272,7 @@ function refresh() {
     })));
 
   const playing = !!transport?.playing;
+  $('play').disabled = loading;
   $('play').classList.toggle('playing', playing);
   $('play').innerHTML = playing ? '■<small>Parar</small>' : '▶<small>Tocar</small>';
   $('back').disabled = !history.length;
@@ -275,6 +300,7 @@ function drawSaved() {
       state.density = item.density;
       state.style = item.style ?? 'clasico';
       state.fill = item.fill ?? 0;
+      state.intensity = item.intensity ?? 2;
       setBpmQuiet(item.bpm);
       setPattern(item.pattern); // entra, con su velocidad, al terminar la frase
       $('name').value = item.name;
@@ -304,8 +330,8 @@ function setBpmQuiet(bpm) {
 function save() {
   const list = read(SAVED, []);
   const name = $('name').value.trim() || `Ritmo ${list.length + 1}`;
-  const { pattern, bpm, density, style, fill } = state;
-  const entry = { name, pattern, bpm, density, style, fill };
+  const { pattern, bpm, density, style, fill, intensity } = state;
+  const entry = { name, pattern, bpm, density, style, fill, intensity };
   const i = list.findIndex((x) => x.name === name);
   if (i >= 0 && !confirm(`Ya hay un "${name}". ¿Lo reemplazo?`)) return;
   if (i >= 0) list[i] = entry; else list.unshift(entry);
@@ -318,15 +344,14 @@ function save() {
 
 // ---------- Exportar ----------
 
-let wavKit = null;
 function wavFile() {
   const name = fileName($('name').value, state.pattern, state.bpm);
   if (PARTS.every((p) => state.mutes[p])) {
     $('status').textContent = $('exportStatus').textContent = 'Está todo apagado: prendé algún instrumento.';
     return null;
   }
-  wavKit ??= makeKit(WAV_RATE);
-  const bytes = encodeWav(loopSamples(state.pattern, state, state.mutes, wavKit));
+  const kit = kitFor(state.drums, WAV_RATE);
+  const bytes = encodeWav(loopSamples(state.pattern, state, state.mutes, kit));
   return new File([bytes], name, { type: 'audio/wav' });
 }
 
@@ -420,6 +445,14 @@ setBpmQuiet(state.bpm);
 refresh();
 drawSaved();
 requestAnimationFrame(frame);
+
+loadRecordings(async (file) => {
+  const response = await fetch('samples/' + file);
+  if (!response.ok) throw new Error(file);
+  return response.arrayBuffer();
+}).then((loaded) => { recordings = loaded; })
+  .catch(() => { $('status').textContent = 'No se pudo cargar la batería grabada: suena la electrónica.'; })
+  .finally(() => { loading = false; refresh(); });
 
 if ('serviceWorker' in navigator) {
   // Cuando llega una versión nueva, recargo si no está sonando.

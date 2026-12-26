@@ -1,0 +1,4 @@
+Grabaciones tomadas de "Virtuosity Drums", de Versilian Studios
+(batería tocada por Austin McMahon), publicadas como CC0 1.0 (dominio público):
+https://github.com/sfzinstruments/virtuosity_drums
+Recortadas, mezcladas a mono y ajustadas en volumen con tools/make-samples.mjs.

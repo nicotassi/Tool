@@ -1,0 +1,68 @@
+{
+ "kick": [
+  "kick-1.wav",
+  "kick-2.wav"
+ ],
+ "kickSoft": [
+  "kickSoft-1.wav",
+  "kickSoft-2.wav"
+ ],
+ "snare": [
+  "snare-1.wav",
+  "snare-2.wav"
+ ],
+ "snareSoft": [
+  "snareSoft-1.wav",
+  "snareSoft-2.wav"
+ ],
+ "snareHard": [
+  "snareHard-1.wav",
+  "snareHard-2.wav"
+ ],
+ "rim": [
+  "rim-1.wav",
+  "rim-2.wav"
+ ],
+ "hat": [
+  "hat-1.wav",
+  "hat-2.wav"
+ ],
+ "half": [
+  "half-1.wav",
+  "half-2.wav"
+ ],
+ "open": [
+  "open-1.wav",
+  "open-2.wav"
+ ],
+ "wash": [
+  "wash-1.wav",
+  "wash-2.wav"
+ ],
+ "ride": [
+  "ride-1.wav",
+  "ride-2.wav"
+ ],
+ "bell": [
+  "bell-1.wav",
+  "bell-2.wav"
+ ],
+ "crash": [
+  "crash-1.wav",
+  "crash-2.wav"
+ ],
+ "china": [
+  "china-1.wav"
+ ],
+ "tomHigh": [
+  "tomHigh-1.wav",
+  "tomHigh-2.wav"
+ ],
+ "tomLow": [
+  "tomLow-1.wav",
+  "tomLow-2.wav"
+ ],
+ "quarters": [
+  "quarters-1.wav"
+ ]
+}

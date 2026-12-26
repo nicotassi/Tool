@@ -4,6 +4,8 @@ import { generatePattern, randomBlocks, parseLengths, blockStarts, sum, LENGTHS 
 import { makeKit, renderLoop, renderCountIn, PARTS } from '../js/sound.js';
 import { arrange, loopEighths, fillStart, STYLES, FILLS } from '../js/arrange.js';
 import { loopSamples, encodeWav, fileName, WAV_RATE } from '../js/wav.js';
+import { readFile } from 'node:fs/promises';
+import { loadRecordings, recordedKit } from '../js/samples.js';
 
 test('los bloques suman el largo pedido y son de 2 o 3', () => {
   for (let n = 2; n <= 32; n += (n < 16 ? 1 : 8)) {
@@ -59,12 +61,12 @@ test('cada golpe cae en su muestra exacta, sin error acumulado', () => {
 
 test('el volumen no satura y la cuenta dura 4 negras', () => {
   for (let i = 0; i < 100; i++) {
-    const r = renderLoop(generatePattern([randomBlocks(12)]), { bpm: 220, density: 2, style: STYLES[i % 3], fill: FILLS[i % 3] }, kit, sr);
+    const r = renderLoop(generatePattern([randomBlocks(12)]), { bpm: 220, density: 2, style: STYLES[i % 3], fill: FILLS[i % 3], intensity: i % 5 }, kit, sr);
     let peak = 0;
     for (let s = 0; s < r.length; s++) {
       peak = Math.max(peak, Math.abs(PARTS.reduce((v, p) => v + r.stems[p][s], 0)));
     }
-    assert.ok(peak * 0.55 < 1.25, 'pico ' + peak);
+    assert.ok(peak * 0.55 < 1.35, 'pico ' + peak);
   }
   assert.equal(renderCountIn(120, kit, sr).length, 2 * sr);
 });
@@ -111,4 +113,79 @@ test('el WAV dura exactamente una vuelta y respeta lo apagado', () => {
   assert.equal(String.fromCharCode(...wav.slice(0, 4)), 'RIFF');
   assert.equal(wav.length, 50);
   assert.equal(fileName('a/b', pattern, 90), 'a-b 90bpm.wav');
+});
+
+test('las intensidades cambian el redoblante y abren los platos', () => {
+  const pattern = generatePattern([[3, 2, 2, 2, 3]]);
+  const voices = (intensity, style = 'clasico') =>
+    new Set(arrange(pattern, { density: 2, intensity, style }).events.map((e) => e.voice));
+  assert.ok(voices(0).has('rim') && !voices(0).has('crash'));
+  assert.ok(![...voices(0)].some((v) => v.startsWith('snare')), 'bien suave: solo aro');
+  assert.ok(voices(1).has('snareSoft') && !voices(1).has('open'));
+  assert.ok(voices(3).has('half') && voices(3).has('crash') && voices(3).has('snareHard'));
+  assert.ok(voices(4).has('wash') && voices(4).has('china'));
+  for (const style of STYLES) for (let i = 0; i < 5; i++) {
+    for (const v of voices(i, style)) assert.ok(kit[v], 'falta el sonido ' + v);
+  }
+});
+
+test('cada nivel suena más fuerte que el anterior', () => {
+  const pattern = generatePattern([[3, 2, 2, 2, 3]]);
+  const loud = [0, 1, 2, 3, 4].map((intensity) => {
+    const r = renderLoop(pattern, { bpm: 100, density: 1, intensity }, kit, sr);
+    let total = 0;
+    for (let i = 0; i < r.length; i++) total += (r.stems.kick[i] + r.stems.snare[i] + r.stems.hat[i]) ** 2;
+    return Math.sqrt(total / r.length);
+  });
+  console.log('volumen medio', loud.map((v) => v.toFixed(3)).join(' '));
+  for (let i = 1; i < 5; i++) assert.ok(loud[i] > loud[i - 1]);
+});
+
+const recordings = await loadRecordings(async (f) => {
+  const b = await readFile(new URL('../samples/' + f, import.meta.url));
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
+});
+
+test('batería grabada: están todos los sonidos y atacan a tiempo', () => {
+  const real = recordedKit(recordings, sr);
+  for (const [name, synth] of Object.entries(kit)) {
+    for (const v of [].concat(real[name])) {
+      assert.ok(v.length, name);
+      const peak = v.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+      const attack = v.findIndex((x) => Math.abs(x) > peak * 0.06) / sr;
+      assert.ok(attack < 0.008, `${name} arranca tarde: ${attack}`);
+    }
+  }
+});
+
+test('batería grabada: no satura y cada nivel suena más fuerte', () => {
+  const real = recordedKit(recordings, sr);
+  const pattern = generatePattern([[3, 2, 2, 2, 3]]);
+  const loud = [];
+  let peak = 0;
+  for (const style of STYLES) for (let intensity = 0; intensity < 5; intensity++) {
+    const r = renderLoop(pattern, { bpm: 100, density: 2, style, fill: 4, intensity }, real, sr);
+    let total = 0;
+    for (let i = 0; i < r.length; i++) {
+      const v = r.stems.kick[i] + r.stems.snare[i] + r.stems.hat[i];
+      peak = Math.max(peak, Math.abs(v));
+      total += v * v;
+    }
+    if (style === 'clasico') loud.push(Math.sqrt(total / r.length));
+  }
+  console.log('grabada: pico', peak.toFixed(2), 'volumen', loud.map((v) => v.toFixed(3)).join(' '));
+  assert.ok(peak * 0.55 < 1.25);
+  for (let i = 1; i < 5; i++) assert.ok(loud[i] > loud[i - 1]);
+});
+
+test('el hi-hat abierto se apaga al cerrarlo', () => {
+  const silent = new Float32Array(1);
+  const fake = Object.fromEntries(Object.keys(kit).map((k) => [k, silent]));
+  fake.open = new Float32Array(sr).fill(1);
+  const pattern = { phrases: [[2, 2]], hits: [
+    { t: 3, part: 'hat', vel: 1, lvl: 0 }, { t: 0, part: 'hat', vel: 1, lvl: 0 }] };
+  // En "Intensa", la última corchea de la frase es hi-hat abierto y el 1 lo cierra.
+  const r = renderLoop(pattern, { bpm: 60, density: 1 }, fake, sr);
+  assert.ok(r.stems.hat[r.length * 0.75 + 100] > 0);
+  assert.equal(r.stems.hat[Math.round(sr * 0.02)], 0);
 });

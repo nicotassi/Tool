@@ -18,6 +18,7 @@ input[type=range] { width: 100%; height: 44px; accent-color: var(--accent); }
 .row { display: flex; gap: 8px; align-items: center; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .chips button { flex: 1 0 58px; }
+#intensity button { flex-basis: 96px; }
 .wide { width: 100%; }
 
 #stage { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 6px 0 8px; min-height: 140px; }

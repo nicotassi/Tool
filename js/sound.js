@@ -85,15 +85,53 @@ export function makeKit(sr) {
   const tom = (freq, seconds) => {
     const n = noise(freq), band = filter('bandpass', sr, freq * 12, 1);
     let phase = 0;
-    return voice(sr, seconds, 0.75, (t) => {
+    return voice(sr, seconds, 0.68, (t) => {
       phase += (TAU * freq * (1 + 0.45 * Math.exp(-t * 22))) / sr;
       return Math.tanh(1.6 * (Math.sin(phase) + 0.25 * Math.sin(phase * 1.59)) * Math.exp(-t * 8)) +
         band(n()) * Math.exp(-t * 60) * 0.6;
     }, 0.16);
   };
+  // Aro: el palo apoyado en el parche golpeando el borde. Seco y con madera.
+  const rim = () => {
+    const n = noise(8), band = filter('bandpass', sr, 2600, 2);
+    return voice(sr, 0.09, 0.55, (t) =>
+      (Math.sin(TAU * 1720 * t) + 0.7 * Math.sin(TAU * 510 * t)) * Math.exp(-t * 75) +
+      band(n()) * Math.exp(-t * 220) * 1.4, 0.12);
+  };
+  const snareSoft = () => {
+    const n = noise(9), band = filter('bandpass', sr, 2500, 0.7);
+    return voice(sr, 0.2, 0.55, (t) =>
+      band(n()) * Math.exp(-t * 24) * 0.8 +
+      Math.sin(TAU * 185 * t) * Math.exp(-t * 30) * 0.6, 0.12);
+  };
+  // Rimshot: parche y aro a la vez.
+  const snareHard = () => {
+    const n = noise(10), band = filter('bandpass', sr, 3400, 0.5), hp = filter('highpass', sr, 6000);
+    return voice(sr, 0.32, 0.85, (t) => {
+      const x = n();
+      return Math.tanh(1.5 * (band(x) * Math.exp(-t * 14) * 1.3 + hp(x) * Math.exp(-t * 20) * 0.5 +
+        (Math.sin(TAU * 196 * t) + 0.7 * Math.sin(TAU * 345 * t)) * Math.exp(-t * 22) * 0.7 +
+        Math.sin(TAU * 470 * t) * Math.exp(-t * 16) * 0.3));
+    }, 0.24);
+  };
+  const kickSoft = () => {
+    let phase = 0;
+    return voice(sr, 0.3, 0.75, (t) => {
+      phase += (TAU * (50 + 70 * Math.exp(-t * 30))) / sr;
+      return Math.sin(phase) * Math.exp(-t * 11);
+    });
+  };
   return {
     kick: kick(),
+    kickSoft: kickSoft(),
     snare: snare(),
+    snareSoft: snareSoft(),
+    snareHard: snareHard(),
+    rim: rim(),
+    half: cymbal({ seconds: 0.17, peak: 0.32, decay: 22, cut: 6800, hiss: 0.9, freqs: METAL, seed: 11 }),
+    wash: cymbal({ seconds: 0.5, peak: 0.32, decay: 7, cut: 5200, hiss: 1.1, freqs: METAL, seed: 12 }),
+    china: cymbal({ seconds: 0.9, peak: 0.34, decay: 5.5, cut: 2200, hiss: 1.2,
+      freqs: [610, 937, 1291, 1783, 2311, 3187], seed: 13 }),
     hat: cymbal({ seconds: 0.08, peak: 0.34, decay: 62, cut: 7500, hiss: 0.8, freqs: METAL, seed: 3 }),
     open: cymbal({ seconds: 0.3, peak: 0.3, decay: 11, cut: 6500, hiss: 0.8, freqs: METAL, seed: 4 }),
     ride: cymbal({ seconds: 0.6, peak: 0.26, decay: 6, cut: 5000, hiss: 0.3, freqs: METAL, seed: 5,
@@ -110,22 +148,60 @@ export function makeKit(sr) {
   };
 }
 
-function mix(out, sample, at, gain) {
+// Suma un golpe. Si hay que apagarlo antes (hi-hat), se desvanece desde `stop`.
+function mix(out, sample, at, gain, stop = Infinity, fade = 1) {
   const len = out.length;
-  for (let i = 0; i < sample.length; i++) out[(at + i) % len] += sample[i] * gain;
+  const end = Math.min(sample.length, stop + fade);
+  for (let i = 0; i < end; i++) {
+    out[(at + i) % len] += sample[i] * gain * (i < stop ? 1 : 1 - (i - stop) / fade);
+  }
+}
+
+// Posiciones del hi-hat, de más cerrado a más abierto.
+const OPENNESS = { hat: 0, half: 1, open: 2, wash: 3 };
+
+// Como en una batería real: al volver a pegar con el hi-hat igual o más
+// cerrado, se apaga lo que venía sonando.
+function chokes(events, at, length, sr) {
+  const hats = events.filter((e) => e.voice in OPENNESS).sort((a, b) => a.t - b.t);
+  const out = new Map();
+  hats.forEach((e, i) => {
+    for (let j = 1; j < hats.length; j++) {
+      const next = hats[(i + j) % hats.length];
+      if (OPENNESS[next.voice] > OPENNESS[e.voice]) continue;
+      const stop = (at(next.t) - at(e.t) + length) % length;
+      if (!stop) continue;
+      const slow = next.voice === e.voice && OPENNESS[e.voice] > 0;
+      out.set(e, { stop, fade: Math.round(sr * (slow ? 0.06 : 0.01)) });
+      break;
+    }
+  });
+  return out;
 }
 
 // bpm = negras por minuto.
-export function renderLoop(pattern, { bpm, density, style = 'clasico', fill = 0 }, kit, sr) {
-  const { events, eighths, cycle, period } = arrange(pattern, { density, style, fill });
+export function renderLoop(pattern, { bpm, density, style = 'clasico', fill = 0, intensity = 2 }, kit, sr) {
+  const { events, eighths, cycle, period } = arrange(pattern, { density, style, fill, intensity });
   const length = Math.round(eighths * (30 / bpm) * sr);
   const stems = Object.fromEntries(PARTS.map((p) => [p, new Float32Array(length)]));
   const at = (t) => Math.round((t / eighths) * length);
-  for (const e of events) mix(stems[e.stem], kit[e.voice], at(e.t), e.vel);
-  for (let t = 0; t < eighths; t += 2) mix(stems.quarters, kit.quarters, at(t), 1);
+  // Si un sonido tiene varias grabaciones se alternan, para que no suene a máquina.
+  const used = {};
+  const next = (voice) => {
+    const variants = [].concat(kit[voice]);
+    used[voice] = (used[voice] ?? -1) + 1;
+    return variants[used[voice] % variants.length];
+  };
+  const choked = chokes(events, at, length, sr);
+  for (const e of events) {
+    const c = choked.get(e);
+    const level = kit.levels?.[intensity] ?? 1;
+    mix(stems[e.stem], next(e.voice), at(e.t), e.vel * level, c?.stop, c?.fade);
+  }
+  for (let t = 0; t < eighths; t += 2) mix(stems.quarters, next('quarters'), at(t), 1);
   return {
     stems, length, sampleRate: sr, duration: length / sr,
-    eighths, cycle, period, pattern, bpm, density, style, fill,
+    eighths, cycle, period, pattern, bpm, density, style, fill, intensity,
   };
 }
 
